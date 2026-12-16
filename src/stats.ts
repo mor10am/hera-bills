@@ -18,10 +18,16 @@ export type Statistics = {
   // service -> billed month -> months that bill covers; a bill is weighed against the monthly
   // average times that.
   coveredMonths: Map<string, Map<string, number>>;
+  serviceTotal: Map<string, number>;
+  monthTotal: Map<string, number>; // every month, 0 when nothing was billed
+  total: number;
+  totalBilledMonthAverage: number; // total / months with any bill
+  totalMonthlyAverage: number; // sum of the services' monthly averages: the average monthly cost
 };
 
 // expectedCents: the service's monthly average times the months the bill covers.
-export type Comparison = { service: string; cents: number; expectedCents: number; months: number };
+// percent: how far cents is from expectedCents, rounded.
+export type Comparison = { service: string; cents: number; expectedCents: number; months: number; percent: number };
 
 export function serviceLabel(service: { type: string; description?: string | null }) {
   return service.description ? `${service.type} (${service.description})` : service.type;
@@ -56,14 +62,31 @@ export function statistics(bills: Bill[]): Statistics {
   );
   const perService = (average: (total: number, service: string, byMonth: Map<string, number>) => number) =>
     new Map([...cost].map(([service, byMonth]) => [service, average(sum(byMonth.values()), service, byMonth)]));
+  const monthlyAverage = perService((total, service) => total / sum(coveredMonths.get(service)!.values()));
+  const monthTotal = new Map(months.map((month) => [month, sum([...cost.values()].map((byMonth) => byMonth.get(month) ?? 0))]));
+  const total = sum(monthTotal.values());
   return {
     months,
     services,
     cost,
     billedMonthAverage: perService((total, _, byMonth) => total / byMonth.size),
-    monthlyAverage: perService((total, service) => total / sum(coveredMonths.get(service)!.values())),
+    monthlyAverage,
     coveredMonths,
+    serviceTotal: perService((total) => total),
+    monthTotal,
+    total,
+    totalBilledMonthAverage: total / billed.length,
+    totalMonthlyAverage: sum(monthlyAverage.values()),
   };
+}
+
+// What the service would cost in that month's bill at its monthly average, given the months the bill covers.
+export function expectedCents(stats: Statistics, service: string, month: string) {
+  return (stats.monthlyAverage.get(service) ?? 0) * (stats.coveredMonths.get(service)?.get(month) ?? 1);
+}
+
+export function percentFrom(cents: number, expected: number) {
+  return expected === 0 ? 0 : Math.round(((cents - expected) / expected) * 100);
 }
 
 // Each of the bill's services against what that service costs, on average, over the months the bill covers.
@@ -73,8 +96,8 @@ export function compareToAverage(bill: Bill, stats: Statistics): Comparison[] {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([service, amount]) => {
       const months = stats.coveredMonths.get(service)?.get(month) ?? 1;
-      const expectedCents = (stats.monthlyAverage.get(service) ?? amount) * months;
-      return { service, cents: amount, expectedCents, months };
+      const expected = stats.monthlyAverage.has(service) ? expectedCents(stats, service, month) : amount;
+      return { service, cents: amount, expectedCents: expected, months, percent: percentFrom(amount, expected) };
     });
 }
 

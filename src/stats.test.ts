@@ -36,9 +36,19 @@ test("averages each service over its billed months and over the months its bills
 test("weighs each bill against the monthly average over the months it covers", () => {
   const stats = statistics(bills);
   expect(compareToAverage(bills[3]!, stats)).toEqual([
-    { service: UNATTRIBUTED, cents: 13000, expectedCents: 13000, months: 5 }, // billed once: the whole period
-    { service: "WATER", cents: 8000, expectedCents: 3500 * 2, months: 2 }, // March to May
+    { service: UNATTRIBUTED, cents: 13000, expectedCents: 13000, months: 5, percent: 0 }, // billed once: the whole period
+    { service: "WATER", cents: 8000, expectedCents: 3500 * 2, months: 2, percent: 14 }, // March to May
   ]);
   // The first water bill's predecessor is out of view: it gets the usual two-month interval.
   expect(compareToAverage(bills[2]!, stats).find((c) => c.service === "WATER")?.months).toBe(2);
+});
+
+test("totals per month and overall, unbilled months counting as 0", () => {
+  const stats = statistics(bills);
+  expect(Object.fromEntries(stats.monthTotal)).toEqual({
+    "2026-01": 10010, "2026-02": 12020, "2026-03": 21000, "2026-04": 0, "2026-05": 21000,
+  });
+  expect(stats.total).toBe(64030);
+  expect(stats.totalBilledMonthAverage).toBe(64030 / 4);
+  expect(stats.totalMonthlyAverage).toBe([...stats.monthlyAverage.values()].reduce((a, b) => a + b));
 });
