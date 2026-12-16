@@ -45,6 +45,36 @@ The second puts months down the side and services across the top, with totals an
 
 In a terminal the output is colored. Red marks an amount more than 10% above that service's average for the months it covers, and green one more than 10% below. Colors are left out when you pipe the output or set `NO_COLOR`.
 
+## Use from AI agents (MCP)
+
+The same data is available to AI agents as an MCP server over stdio. Start it with `bun run mcp`. The server offers two read-only tools.
+
+| Tool | Returns |
+| --- | --- |
+| `list_bills` | The latest 20 bills per profile, with amounts, dates, payment status and each service compared with its average |
+| `bill_statistics` | Totals per month and per service, both averages per service, and `averageMonthlyCost` |
+
+Both take an optional `profileId` and return JSON with a schema the client can read. Amounts are in euros. Both answer from the 8-hour cache described below, and `fetchedAt` says when the data came from Hera.
+
+Agents launch the server from their own working directory, so point Bun at the project with `--cwd`. That is also how Bun finds `.env`. For Claude Code:
+
+```sh
+claude mcp add hera-bills -- bun run --cwd /path/to/hera-bills mcp
+```
+
+Other clients take the same command in their JSON config:
+
+```json
+{
+  "mcpServers": {
+    "hera-bills": {
+      "command": "bun",
+      "args": ["run", "--cwd", "/path/to/hera-bills", "mcp"]
+    }
+  }
+}
+```
+
 ## How the averages work
 
 Each service gets two averages.
@@ -99,7 +129,9 @@ bun run typecheck   # tsc; Bun itself does not check types
 
 | File | What it does |
 | --- | --- |
-| `src/main.ts` | Entry point. Reads credentials, signs in, prints each profile. |
+| `src/main.ts` | Command-line entry point. Prints the tables for each profile. |
+| `src/mcp.ts` | MCP server entry point with the `list_bills` and `bill_statistics` tools. |
+| `src/account.ts` | Reads the credentials and loads the account data. Both entry points use it. |
 | `src/hera.ts` | Portal client. Sign-in, both caches, and the profile and bill API with its schemas. |
 | `src/stats.ts` | Splits bills by service and month and computes the totals and averages. |
 | `src/report.ts` | Terminal output with cli-table3 and `styleText` colors. |
