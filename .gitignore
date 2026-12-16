@@ -1,3 +1,4 @@
 node_modules/
 .env
 .hera-session.json
+.hera_bills.json

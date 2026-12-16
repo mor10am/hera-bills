@@ -46,7 +46,8 @@ const Profile = z.looseObject({
 });
 
 const Money = z.union([z.number(), z.string()]).nullish();
-const EpochMillis = z.number().transform((ms) => new Date(ms)).nullish();
+// The API sends epoch milliseconds; the bills cache stores the parsed Date as an ISO string.
+const DateValue = z.coerce.date().nullish();
 
 // One entry per service billed (the portal's icons), e.g. ELECTRIC, GAS, WATER, OTHER ("Canone Rai").
 const BillService = z.looseObject({
@@ -58,8 +59,8 @@ const BillService = z.looseObject({
 const Bill = z.looseObject({
   id: z.string(),
   companyName: z.string().nullish(),
-  emissionDate: EpochMillis,
-  expireDate: EpochMillis,
+  emissionDate: DateValue,
+  expireDate: DateValue,
   amount: Money,
   residual: Money,
   paymentStatus: z.string().nullish(), // PAID | UNPAID | EXPIRED | NOT_TO_PAY
@@ -72,13 +73,42 @@ const Bill = z.looseObject({
 const ProfileList = z.object({ list: z.array(Profile) });
 const BillPage = z.object({ list: z.array(Bill), hasNext: z.boolean().optional() });
 
+// What a run reports on: every profile with its latest bills.
+const Account = z.object({
+  username: z.string(),
+  fetchedAt: z.number(), // epoch ms
+  profiles: z.array(z.object({ profile: Profile, bills: z.array(Bill) })),
+});
+
+// How long fetched bills are reused before the portal is asked again.
+const ACCOUNT_CACHE_MS = 8 * 60 * 60_000;
+
 export type Profile = z.infer<typeof Profile>;
 export type Bill = z.infer<typeof Bill>;
+export type Account = z.infer<typeof Account>;
 export type Credentials = { username: string; password: string };
+export type CacheFiles = { session: string | URL; bills: string | URL };
+
+// Profiles and their latest bills. Reuses files.bills for 8 hours after a fetch, without signing
+// in; otherwise signs in (see login) and fetches again. Both files hold private data.
+export async function fetchAccount(credentials: Credentials, files: CacheFiles): Promise<Account> {
+  const cached = await readCache(files.bills, Account);
+  const age = cached ? Date.now() - cached.fetchedAt : Infinity;
+  if (cached?.username === credentials.username && age >= 0 && age < ACCOUNT_CACHE_MS) return cached;
+
+  const hera = await login(credentials, files.session);
+  const profiles = await Promise.all(
+    (await hera.profiles()).map(async (profile) => ({ profile, bills: (await hera.bills(profile.id)).list })),
+  );
+  const account = { username: credentials.username, fetchedAt: Date.now(), profiles };
+  await writeFile(files.bills, JSON.stringify(account), { mode: 0o600 });
+  return account;
+}
 
 // sessionFile caches the tokens between runs; it holds a refresh token, so keep it private.
 export async function login(credentials: Credentials, sessionFile: string | URL) {
-  const cached = await readSession(sessionFile, credentials.username);
+  const stored = await readCache(sessionFile, Session);
+  const cached = stored?.username === credentials.username ? stored : undefined;
   if (cached && cached.accessTokenExpiresAt > Date.now() + EXPIRY_MARGIN_MS) return connect(cached.accessToken);
 
   const session = (cached && (await refresh(cached))) ?? (await signIn(credentials));
@@ -190,10 +220,11 @@ function toSession(username: string, tokens: oidc.TokenEndpointResponse): Sessio
   });
 }
 
-async function readSession(file: string | URL, username: string): Promise<Session | undefined> {
+// A cache file's contents, or undefined if it is missing or no longer matches its schema.
+async function readCache<T>(file: string | URL, schema: z.ZodType<T>): Promise<T | undefined> {
   try {
-    const session = Session.safeParse(JSON.parse(await readFile(file, "utf8")));
-    return session.success && session.data.username === username ? session.data : undefined;
+    const parsed = schema.safeParse(JSON.parse(await readFile(file, "utf8")));
+    return parsed.success ? parsed.data : undefined;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return undefined;
     throw error;

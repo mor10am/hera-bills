@@ -64,6 +64,14 @@ A few details:
 - Some older bills list only part of their services. Whatever their breakdown leaves out goes under `UNATTRIBUTED`, so totals always match what was billed.
 - All sums are done in cents, so rounding never accumulates.
 
+## Caching
+
+The tool keeps two files in the project folder. Both are readable only by you, and Git ignores both.
+
+`.hera_bills.json` holds the profiles and bills from the last fetch. For 8 hours after that fetch, a run prints from this file without signing in or contacting Hera at all. The first line of the output says when the bills were fetched. Delete the file to fetch again sooner.
+
+`.hera-session.json` holds the sign-in tokens, covered in the next section.
+
 ## Sign-in and the session cache
 
 The portal signs you in through Azure AD B2C. The tool replays what the portal's web page does. It posts your email and password to the B2C sign-in form, exchanges the returned code for tokens (authorization code with PKCE) and hands the access token to the portal.
@@ -92,7 +100,7 @@ bun run typecheck   # tsc; Bun itself does not check types
 | File | What it does |
 | --- | --- |
 | `src/main.ts` | Entry point. Reads credentials, signs in, prints each profile. |
-| `src/hera.ts` | Portal client. Sign-in, session cache, and the profile and bill API with its schemas. |
+| `src/hera.ts` | Portal client. Sign-in, both caches, and the profile and bill API with its schemas. |
 | `src/stats.ts` | Splits bills by service and month and computes the totals and averages. |
 | `src/report.ts` | Terminal output with cli-table3 and `styleText` colors. |
 | `src/stats.test.ts` | Tests for `stats.ts`. |
