@@ -3,7 +3,7 @@
 import { styleText } from "node:util";
 import Table, { type Cell } from "cli-table3";
 import type { Bill } from "./hera.ts";
-import { compareToAverage, sum, type Comparison, type Statistics } from "./stats.ts";
+import { compareToAverage, expectedCents, percentFrom, type Comparison, type Statistics } from "./stats.ts";
 
 type Style = Parameters<typeof styleText>[0];
 
@@ -31,21 +31,18 @@ export function printBills(bills: Bill[], stats: Statistics) {
 }
 
 // Months down, services across, then the totals and both averages below a rule.
-export function printStatistics({ months, services, cost, billedMonthAverage, monthlyAverage, coveredMonths }: Statistics) {
-  const monthTotal = (month: string) => sum(services.map((service) => cost.get(service)?.get(month) ?? 0));
-  const grandTotal = sum(months.map(monthTotal));
-  const billedMonths = months.filter((month) => monthTotal(month) !== 0).length;
-  const averageMonth = sum(services.map((service) => monthlyAverage.get(service) ?? 0));
+export function printStatistics(stats: Statistics) {
+  const { months, services, cost, billedMonthAverage, monthlyAverage, serviceTotal, monthTotal, total } = stats;
+  const averageMonth = stats.totalMonthlyAverage;
 
   const monthRows = months.map((month) => [
     month,
     ...services.map((service) => {
       const amount = cost.get(service)?.get(month);
       if (amount === undefined) return styleText("dim", "·");
-      const expected = (monthlyAverage.get(service) ?? 0) * (coveredMonths.get(service)?.get(month) ?? 1);
-      return toned(euros(amount), percentFrom(amount, expected));
+      return toned(euros(amount), percentFrom(amount, expectedCents(stats, service, month)));
     }),
-    toned(styleText("bold", euros(monthTotal(month))), percentFrom(monthTotal(month), averageMonth)),
+    toned(styleText("bold", euros(monthTotal.get(month)!)), percentFrom(monthTotal.get(month)!, averageMonth)),
   ]);
   const summaryRow = (label: string, amount: (service: string) => number, total: number, style: Style) =>
     [label, ...services.map((service) => euros(amount(service))), euros(total)].map((text) => styleText(style, text));
@@ -57,15 +54,15 @@ export function printStatistics({ months, services, cost, billedMonthAverage, mo
       ["left", ...services.map(() => "right" as const), "right"],
       [
         ...monthRows,
-        ruleAbove(summaryRow("Total", (service) => sum(cost.get(service)?.values() ?? []), grandTotal, "bold")),
-        summaryRow("Average / billed month", (service) => billedMonthAverage.get(service) ?? 0, grandTotal / billedMonths, "dim"),
-        ruleAbove(summaryRow("Average / month", (service) => monthlyAverage.get(service) ?? 0, averageMonth, ["bold", "cyan"])),
+        ruleAbove(summaryRow("Total", (service) => serviceTotal.get(service)!, total, "bold")),
+        summaryRow("Average / billed month", (service) => billedMonthAverage.get(service)!, stats.totalBilledMonthAverage, "dim"),
+        ruleAbove(summaryRow("Average / month", (service) => monthlyAverage.get(service)!, averageMonth, ["bold", "cyan"])),
       ],
     ),
   );
   console.log(
     `\n  ${styleText("bold", "Average monthly cost")}  ${styleText(["bold", "inverse", "cyan"], ` € ${euros(averageMonth)} `)}` +
-      `   ${styleText("dim", `€ ${euros(averageMonth * 12)} a year · € ${euros(grandTotal)} billed in ${months.length} months`)}`,
+      `   ${styleText("dim", `€ ${euros(averageMonth * 12)} a year · € ${euros(total)} billed in ${months.length} months`)}`,
   );
   console.log(
     styleText(
@@ -76,15 +73,10 @@ export function printStatistics({ months, services, cost, billedMonthAverage, mo
   );
 }
 
-function describe({ service, cents, expectedCents, months }: Comparison) {
+function describe({ service, months, percent }: Comparison) {
   const label = months === 1 ? service : `${service} (${Number(months.toFixed(1))} mo)`;
-  const percent = percentFrom(cents, expectedCents);
   if (percent === 0) return `${label} at average`;
   return toned(percent > 0 ? `${label} over +${percent}%` : `${label} under ${percent}%`, percent);
-}
-
-function percentFrom(cents: number, expectedCents: number) {
-  return expectedCents === 0 ? 0 : Math.round(((cents - expectedCents) / expectedCents) * 100);
 }
 
 function toned(text: string, percent: number) {
