@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "start": "bun src/main.ts",
+    "mcp": "bun src/mcp.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
     "cli-table3": "^0.6.5",
     "fetch-cookie": "^3.2.0",
     "ky": "^2.3.0",
